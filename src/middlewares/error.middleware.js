@@ -6,7 +6,7 @@ export function notFoundHandler(req, _res, next) {
 }
 
 export function errorHandler(err, _req, res, _next) {
-  let statusCode = err.statusCode || 500;
+  let statusCode = err.statusCode || err.status || 500;
   let message = err.message || 'Internal Server Error';
   let errors = err.errors || [];
 

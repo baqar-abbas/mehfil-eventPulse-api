@@ -12,8 +12,11 @@ const app = express();
 app.use(helmet());
 app.use(
   cors({
-    origin: env.corsOrigin === '*' ? '*' : env.corsOrigin.split(','),
-    credentials: true,
+    origin:
+      env.corsOrigin === '*'
+        ? '*'
+        : env.corsOrigin.split(',').map((origin) => origin.trim()),
+    credentials: env.corsOrigin !== '*',
   })
 );
 app.use(morgan(env.nodeEnv === 'development' ? 'dev' : 'combined'));
