@@ -10,7 +10,6 @@ export function errorHandler(err, _req, res, _next) {
   let message = err.message || 'Internal Server Error';
   let errors = err.errors || [];
 
-  // Handle common Mongoose errors cleanly
   if (err.name === 'CastError') {
     statusCode = 400;
     message = `Invalid ${err.path}: ${err.value}`;
@@ -22,6 +21,9 @@ export function errorHandler(err, _req, res, _next) {
     statusCode = 400;
     message = 'Validation failed';
     errors = Object.values(err.errors).map((e) => e.message);
+  } else if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
+    statusCode = 401;
+    message = err.message || 'Invalid or expired token';
   }
 
   res.status(statusCode).json({
