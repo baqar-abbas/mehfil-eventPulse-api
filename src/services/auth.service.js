@@ -30,7 +30,14 @@ export async function registerUser({
   organizationName = '',
   city = '',
 }) {
-  if (!name?.trim() || !email?.trim() || !password) {
+  if (
+    typeof name !== 'string' ||
+    typeof email !== 'string' ||
+    typeof password !== 'string' ||
+    !name.trim() ||
+    !email.trim() ||
+    !password
+  ) {
     throw new ApiError(400, 'Name, email, and password are required');
   }
 
@@ -42,7 +49,10 @@ export async function registerUser({
     throw new ApiError(400, `Role must be one of: ${USER_ROLES.join(', ')}`);
   }
 
-  if (role === 'organizer' && !organizationName.trim()) {
+  const trimmedOrg = typeof organizationName === 'string' ? organizationName.trim() : '';
+  const trimmedCity = typeof city === 'string' ? city.trim() : '';
+
+  if (role === 'organizer' && !trimmedOrg) {
     throw new ApiError(400, 'Organization name is required for organizer accounts');
   }
 
@@ -59,15 +69,20 @@ export async function registerUser({
     email: normalizedEmail,
     passwordHash,
     role,
-    organizationName: role === 'organizer' ? organizationName.trim() : '',
-    city: city.trim(),
+    organizationName: role === 'organizer' ? trimmedOrg : '',
+    city: trimmedCity,
   });
 
   return issueSessionTokens(user);
 }
 
 export async function loginUser({ email, password }) {
-  if (!email?.trim() || !password) {
+  if (
+    typeof email !== 'string' ||
+    typeof password !== 'string' ||
+    !email.trim() ||
+    !password
+  ) {
     throw new ApiError(400, 'Email and password are required');
   }
 
@@ -87,7 +102,7 @@ export async function loginUser({ email, password }) {
 }
 
 export async function refreshSession(incomingRefreshToken) {
-  if (!incomingRefreshToken) {
+  if (typeof incomingRefreshToken !== 'string' || !incomingRefreshToken) {
     throw new ApiError(400, 'Refresh token is required');
   }
 
