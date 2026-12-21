@@ -8,7 +8,7 @@ import {
 
 export async function register(req, res, next) {
   try {
-    const result = await registerUser(req.body);
+    const result = await registerUser(req.body || {});
     res.status(201).json(new ApiResponse(201, result, 'Account created successfully'));
   } catch (error) {
     next(error);
@@ -17,7 +17,7 @@ export async function register(req, res, next) {
 
 export async function login(req, res, next) {
   try {
-    const result = await loginUser(req.body);
+    const result = await loginUser(req.body || {});
     res.status(200).json(new ApiResponse(200, result, 'Logged in successfully'));
   } catch (error) {
     next(error);
@@ -26,7 +26,7 @@ export async function login(req, res, next) {
 
 export async function refresh(req, res, next) {
   try {
-    const result = await refreshSession(req.body.refreshToken);
+    const result = await refreshSession(req.body?.refreshToken);
     res.status(200).json(new ApiResponse(200, result, 'Token refreshed'));
   } catch (error) {
     next(error);

@@ -12,7 +12,7 @@ export function signAccessToken(user) {
 
 export function signRefreshToken(user) {
   return jwt.sign(
-    { sub: user._id.toString(), role: user.role },
+    { sub: user._id.toString(), role: user.role, jti: crypto.randomUUID() },
     env.jwtRefreshSecret,
     { expiresIn: env.jwtRefreshExpiresIn }
   );
