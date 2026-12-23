@@ -1,3 +1,4 @@
+import multer from 'multer';
 import { ApiError } from '../utils/ApiError.js';
 import { env } from '../config/env.js';
 
@@ -10,7 +11,13 @@ export function errorHandler(err, _req, res, _next) {
   let message = err.message || 'Internal Server Error';
   let errors = err.errors || [];
 
-  if (err.name === 'CastError') {
+  if (err instanceof multer.MulterError) {
+    statusCode = 400;
+    message =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'Banner image must be 5 MB or smaller'
+        : err.message;
+  } else if (err.name === 'CastError') {
     statusCode = 400;
     message = `Invalid ${err.path}: ${err.value}`;
   } else if (err.code === 11000) {
