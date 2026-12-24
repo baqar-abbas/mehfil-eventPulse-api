@@ -10,7 +10,12 @@ export async function deleteLocalUpload(publicPath) {
   const uploadsRoot = path.resolve('uploads');
 
   // Guard against path traversal
-  if (!fullPath.startsWith(uploadsRoot)) return;
+  if (
+    fullPath !== uploadsRoot &&
+    !fullPath.startsWith(`${uploadsRoot}${path.sep}`)
+  ) {
+    return;
+  }
 
   try {
     await fs.unlink(fullPath);
