@@ -33,3 +33,13 @@ export async function requireAuth(req, _res, next) {
     next(error);
   }
 }
+
+export async function optionalAuth(req, _res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    req.user = null;
+    return next();
+  }
+
+  return requireAuth(req, _res, next);
+}
