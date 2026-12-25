@@ -4,9 +4,10 @@
   "description": "Open-source Event Discovery & QR Ticket Booking API",
   "type": "module",
   "main": "server.js",
-  "scripts": {
+ "scripts": {
     "dev": "nodemon server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "seed": "node src/seed/seed.js"
   },
   "repository": {
     "type": "git",
