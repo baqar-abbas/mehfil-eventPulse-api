@@ -9,6 +9,7 @@ import {
 } from '../models/Event.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { deleteLocalUpload } from '../utils/file.js';
+import { Follow } from '../models/Follow.model.js';
 
 function asTrimmedString(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -332,4 +333,167 @@ export async function deleteEvent(eventId, organizerId) {
   if (oldBannerUrl) {
     await deleteLocalUpload(oldBannerUrl);
   }
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export async function getPublicEvents(rawQuery, currentUser = null) {
+  const query = rawQuery && typeof rawQuery === 'object' ? rawQuery : {};
+  const now = new Date();
+
+  const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(1, Number.parseInt(query.limit, 10) || 10));
+  const skip = (page - 1) * limit;
+
+  const q = asTrimmedString(query.q);
+  const city = asTrimmedString(query.city);
+  const category = asTrimmedString(query.category).toLowerCase();
+  const pricingType = asTrimmedString(query.pricingType).toLowerCase();
+  const mode = asTrimmedString(query.mode).toLowerCase();
+  const followingOnly = query.followingOnly === 'true';
+
+  const filter = {
+    status: 'published',
+    endDate: { $gte: now },
+  };
+
+  if (q) {
+    const regex = new RegExp(escapeRegex(q), 'i');
+    filter.$or = [
+      { title: regex },
+      { description: regex },
+      { city: regex },
+      { venue: regex },
+    ];
+  }
+
+  if (city && city.toLowerCase() !== 'all') {
+    filter.city = new RegExp(`^${escapeRegex(city)}$`, 'i');
+  }
+
+  if (category && EVENT_CATEGORIES.includes(category)) {
+    filter.category = category;
+  }
+
+  if (pricingType && PRICING_TYPES.includes(pricingType)) {
+    filter.pricingType = pricingType;
+  }
+
+  if (mode && EVENT_MODES.includes(mode)) {
+    filter.mode = mode;
+  }
+
+  if (followingOnly) {
+    if (!currentUser) {
+      return {
+        events: [],
+        pagination: { page, limit, total: 0, totalPages: 0, hasMore: false },
+        availableCities: [],
+      };
+    }
+
+    const followedIds = await Follow.find({ follower: currentUser._id }).distinct(
+      'organizer'
+    );
+
+    if (followedIds.length === 0) {
+      return {
+        events: [],
+        pagination: { page, limit, total: 0, totalPages: 0, hasMore: false },
+        availableCities: [],
+      };
+    }
+
+    filter.organizer = { $in: followedIds };
+  }
+
+  const [events, total, rawCities] = await Promise.all([
+    Event.find(filter)
+      .populate('organizer', 'name organizationName city')
+      .sort({ startDate: 1, createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .exec(),
+    Event.countDocuments(filter),
+    Event.distinct('city', {
+      status: 'published',
+      endDate: { $gte: now },
+      city: { $nin: ['', null] },
+    }),
+  ]);
+
+  const totalPages = Math.ceil(total / limit);
+  const availableCities = rawCities
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+
+  return {
+    events: events.map((ev) => {
+      const publicEvent = ev.toPublicJSON();
+      const isOwner =
+        currentUser && ev.organizer?._id?.toString() === currentUser._id.toString();
+      if (!isOwner) {
+        publicEvent.meetingLink = '';
+      }
+      return publicEvent;
+    }),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages,
+      hasMore: page < totalPages,
+    },
+    availableCities,
+  };
+}
+
+export async function getEventById(eventId, currentUser = null) {
+  if (!mongoose.Types.ObjectId.isValid(eventId)) {
+    throw new ApiError(400, 'Invalid event ID');
+  }
+
+  const event = await Event.findById(eventId).populate(
+    'organizer',
+    'name organizationName city'
+  );
+  if (!event) {
+    throw new ApiError(404, 'Event not found');
+  }
+
+  const organizerId = event.organizer?._id;
+  const [followerCount, followRecord] = await Promise.all([
+    organizerId ? Follow.countDocuments({ organizer: organizerId }) : 0,
+    currentUser && organizerId
+      ? Follow.exists({ follower: currentUser._id, organizer: organizerId })
+      : null,
+  ]);
+
+  // Phase 4 will query Ticket model here once ticketing is added
+  let hasBooked = false;
+  if (currentUser && mongoose.models.Ticket) {
+    const existingTicket = await mongoose.models.Ticket.exists({
+      event: event._id,
+      attendee: currentUser._id,
+      status: { $ne: 'cancelled' },
+    });
+    hasBooked = Boolean(existingTicket);
+  }
+
+  const isOwner =
+    currentUser && organizerId?.toString() === currentUser._id.toString();
+  const publicEvent = event.toPublicJSON();
+  if (!isOwner && !hasBooked) {
+    publicEvent.meetingLink = '';
+  }
+
+  return {
+    event: publicEvent,
+    isFollowed: Boolean(followRecord),
+    followerCount,
+    hasBooked,
+  };
 }
