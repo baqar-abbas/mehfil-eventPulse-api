@@ -3,9 +3,29 @@ import { deleteLocalUpload } from '../utils/file.js';
 import {
   createEvent as createEventService,
   deleteEvent as deleteEventService,
+  getEventById as getEventByIdService,
   getOrganizerEvents as getOrganizerEventsService,
+  getPublicEvents as getPublicEventsService,
   updateEvent as updateEventService,
 } from '../services/event.service.js';
+
+export async function getPublicEvents(req, res, next) {
+  try {
+    const result = await getPublicEventsService(req.query, req.user);
+    res.status(200).json(new ApiResponse(200, result, 'Events fetched'));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getEventById(req, res, next) {
+  try {
+    const result = await getEventByIdService(req.params.id, req.user);
+    res.status(200).json(new ApiResponse(200, result, 'Event details fetched'));
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function createEvent(req, res, next) {
   try {
