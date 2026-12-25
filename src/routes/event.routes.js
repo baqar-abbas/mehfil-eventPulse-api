@@ -2,13 +2,18 @@ import { Router } from 'express';
 import {
   createEvent,
   deleteEvent,
+  getEventById,
+  getPublicEvents,
   updateEvent,
 } from '../controllers/event.controller.js';
-import { requireAuth } from '../middlewares/auth.middleware.js';
+import { optionalAuth, requireAuth } from '../middlewares/auth.middleware.js';
 import { requireRole } from '../middlewares/role.middleware.js';
 import { uploadEventBanner } from '../middlewares/upload.middleware.js';
 
 const router = Router();
+
+router.get('/', optionalAuth, getPublicEvents);
+router.get('/:id', optionalAuth, getEventById);
 
 router.post(
   '/',
