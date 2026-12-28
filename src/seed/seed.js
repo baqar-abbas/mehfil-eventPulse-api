@@ -60,7 +60,7 @@ async function seed() {
     const user = await User.findOneAndUpdate(
       { email: userData.email },
       { ...userData, passwordHash },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
     userMap[userData.email] = user;
   }
