@@ -10,6 +10,7 @@ import {
 import { ApiError } from '../utils/ApiError.js';
 import { deleteLocalUpload } from '../utils/file.js';
 import { Follow } from '../models/Follow.model.js';
+import '../models/Ticket.model.js';
 
 function asTrimmedString(value) {
   return typeof value === 'string' ? value.trim() : '';

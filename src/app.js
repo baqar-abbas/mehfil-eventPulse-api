@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import { env } from './config/env.js';
 import authRoutes from './routes/auth.routes.js';
 import eventRoutes from './routes/event.routes.js';
+import ticketRoutes from './routes/ticket.routes.js';
 import healthRoutes from './routes/health.routes.js';
 import organizerRoutes from './routes/organizer.routes.js';
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js';
@@ -44,6 +45,7 @@ app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/events', eventRoutes);
 app.use('/api/organizer', organizerRoutes);
+app.use('/api/tickets', ticketRoutes);
 
 // Error handling
 app.use(notFoundHandler);
