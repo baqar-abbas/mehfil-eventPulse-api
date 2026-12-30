@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Event } from '../models/Event.model.js';
-import { Ticket } from '../models/Ticket.model.js';
+import { TICKET_STATUSES, Ticket } from '../models/Ticket.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPaymentStrategy } from './payment/payment.factory.js';
 
@@ -184,4 +184,203 @@ export async function cancelTicket(ticketId, attendeeId) {
   ]);
 
   return cancelledTicket.toPublicJSON();
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export async function checkInTicket(eventId, organizerId, rawBody) {
+  if (!mongoose.Types.ObjectId.isValid(eventId)) {
+    throw new ApiError(400, 'Invalid event ID');
+  }
+
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const qrToken = typeof body.qrToken === 'string' ? body.qrToken.trim() : '';
+  const ticketCode =
+    typeof body.ticketCode === 'string'
+      ? body.ticketCode.trim().toUpperCase()
+      : '';
+  const confirmPayment = body.confirmPayment === true;
+
+  if (!qrToken && !ticketCode) {
+    throw new ApiError(400, 'QR token or ticket code is required');
+  }
+
+  const event = await Event.findById(eventId);
+  if (!event) {
+    throw new ApiError(404, 'Event not found');
+  }
+
+  if (event.organizer.toString() !== organizerId.toString()) {
+    throw new ApiError(403, 'You are not allowed to check in attendees for this event');
+  }
+
+  if (event.status === 'cancelled') {
+    throw new ApiError(400, 'Cannot check in attendees for a cancelled event');
+  }
+
+  const lookup = qrToken ? { qrToken } : { ticketCode };
+  const ticket = await Ticket.findOne(lookup)
+    .populate({
+      path: 'event',
+      populate: { path: 'organizer', select: 'name organizationName city' },
+    })
+    .populate('attendee', 'name email city');
+
+  if (!ticket || !ticket.event) {
+    throw new ApiError(404, 'Ticket not found');
+  }
+
+  if (ticket.event._id.toString() !== event._id.toString()) {
+    throw new ApiError(400, 'This ticket belongs to a different event');
+  }
+
+  if (ticket.status === 'cancelled') {
+    throw new ApiError(400, 'This ticket has been cancelled');
+  }
+
+  if (ticket.status === 'checked_in') {
+    const checkedInTime = ticket.checkedInAt
+      ? ticket.checkedInAt.toISOString()
+      : 'earlier';
+    throw new ApiError(409, `Already checked in (${checkedInTime})`);
+  }
+
+  // Two-step Pay at Venue confirmation prompt before marking ticket checked_in
+  if (
+    ticket.paymentMethod === 'pay_at_venue' &&
+    ticket.paymentStatus === 'pending' &&
+    !confirmPayment
+  ) {
+    return {
+      paymentPending: true,
+      checkedIn: false,
+      ticket: ticket.toPublicJSON(),
+    };
+  }
+
+  const updateSet = {
+    status: 'checked_in',
+    checkedInAt: new Date(),
+  };
+
+  if (
+    ticket.paymentMethod === 'pay_at_venue' &&
+    ticket.paymentStatus === 'pending'
+  ) {
+    updateSet.paymentStatus = 'paid';
+    updateSet.amountPaid = ticket.amountDue;
+  }
+
+  // Atomic transition ensures a pass cannot be checked in twice concurrently
+  const checkedInTicket = await Ticket.findOneAndUpdate(
+    {
+      _id: ticket._id,
+      event: event._id,
+      status: 'valid',
+    },
+    { $set: updateSet },
+    { returnDocument: 'after' }
+  )
+    .populate({
+      path: 'event',
+      populate: { path: 'organizer', select: 'name organizationName city' },
+    })
+    .populate('attendee', 'name email city');
+
+  if (!checkedInTicket) {
+    throw new ApiError(409, 'Ticket was already checked in or cancelled');
+  }
+
+  return {
+    paymentPending: false,
+    checkedIn: true,
+    ticket: checkedInTicket.toPublicJSON(),
+  };
+}
+
+export async function getEventAttendees(eventId, organizerId, rawQuery) {
+  if (!mongoose.Types.ObjectId.isValid(eventId)) {
+    throw new ApiError(400, 'Invalid event ID');
+  }
+
+  const event = await Event.findById(eventId);
+  if (!event) {
+    throw new ApiError(404, 'Event not found');
+  }
+
+  if (event.organizer.toString() !== organizerId.toString()) {
+    throw new ApiError(403, 'You are not allowed to view attendees for this event');
+  }
+
+  const query = rawQuery && typeof rawQuery === 'object' ? rawQuery : {};
+  const q = typeof query.q === 'string' ? query.q.trim() : '';
+  const statusFilter =
+    typeof query.status === 'string' ? query.status.trim().toLowerCase() : '';
+
+  if (statusFilter && !TICKET_STATUSES.includes(statusFilter)) {
+    throw new ApiError(
+      400,
+      `Status filter must be one of: ${TICKET_STATUSES.join(', ')}`
+    );
+  }
+
+  const allTickets = await Ticket.find({ event: event._id })
+    .populate({
+      path: 'event',
+      populate: { path: 'organizer', select: 'name organizationName city' },
+    })
+    .populate('attendee', 'name email city')
+    .sort({ checkedInAt: -1, createdAt: -1 })
+    .exec();
+
+  const stats = allTickets.reduce(
+    (acc, t) => {
+      if (t.status === 'checked_in') acc.checkedInCount += 1;
+      if (t.status === 'valid') acc.validCount += 1;
+      if (t.status === 'cancelled') acc.cancelledCount += 1;
+      if (
+        t.status === 'valid' &&
+        t.paymentMethod === 'pay_at_venue' &&
+        t.paymentStatus === 'pending'
+      ) {
+        acc.pendingPaymentCount += 1;
+      }
+      if (t.paymentStatus === 'paid') {
+        acc.totalCollected += Number(t.amountPaid) || 0;
+      }
+      return acc;
+    },
+    {
+      checkedInCount: 0,
+      bookedSeats: event.bookedSeats,
+      capacity: event.capacity,
+      validCount: 0,
+      cancelledCount: 0,
+      pendingPaymentCount: 0,
+      totalCollected: 0,
+      currency: event.currency || 'PKR',
+    }
+  );
+
+  let filtered = allTickets;
+  if (statusFilter) {
+    filtered = filtered.filter((t) => t.status === statusFilter);
+  }
+
+  if (q) {
+    const regex = new RegExp(escapeRegex(q), 'i');
+    filtered = filtered.filter(
+      (t) =>
+        regex.test(t.ticketCode || '') ||
+        regex.test(t.attendee?.name || '') ||
+        regex.test(t.attendee?.email || '')
+    );
+  }
+
+  return {
+    attendees: filtered.map((t) => t.toPublicJSON()),
+    stats,
+  };
 }
