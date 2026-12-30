@@ -6,7 +6,11 @@ import {
   getPublicEvents,
   updateEvent,
 } from '../controllers/event.controller.js';
-import { bookEvent } from '../controllers/ticket.controller.js';
+import {
+  bookEvent,
+  checkInTicket,
+  getEventAttendees,
+} from '../controllers/ticket.controller.js';
 import { optionalAuth, requireAuth } from '../middlewares/auth.middleware.js';
 import { requireRole } from '../middlewares/role.middleware.js';
 import { uploadEventBanner } from '../middlewares/upload.middleware.js';
@@ -17,6 +21,8 @@ router.get('/', optionalAuth, getPublicEvents);
 router.get('/:id', optionalAuth, getEventById);
 
 router.post('/:id/book', requireAuth, requireRole('attendee'), bookEvent);
+router.post('/:id/check-in', requireAuth, requireRole('organizer'), checkInTicket);
+router.get('/:id/attendees', requireAuth, requireRole('organizer'), getEventAttendees);
 
 router.post(
   '/',
